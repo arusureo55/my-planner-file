@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="UTF-8">
+<title>先生の手帳 通信中継ページ</title>
+<meta name="robots" content="noindex">
+</head><body>
+<p style="font-family:sans-serif;font-size:13px;line-height:1.8">
+これは「先生の手帳」がアプリ内ブラウザから通信するための中継ページです。<br>
+このページ自体に操作はありません。URLをアプリの「中継ページ設定」に登録してください。
+</p>
+<script>
+// 中継先として許可するホスト（安全のため同期サーバーのみに限定）
+var ALLOW = ["jsonblob.com","api.onedrive.com","api.allorigins.win","corsproxy.io","drive.google.com","drive.usercontent.google.com"];
+function allowed(u){
+  try{ var h=new URL(u).hostname; return ALLOW.some(function(a){ return h===a || h.endsWith("."+a); }); }
+  catch(e){ return false; }
+}
+window.addEventListener("message", function(ev){
+  var d = ev.data || {};
+  if(d.tpRelay !== "HTTP") return;
+  var reply = function(ok, res, error){
+    try{ ev.source.postMessage({tpRelay:"RESULT", id:d.id, ok:ok, res:res, error:error}, "*"); }catch(e){}
+  };
+  if(!allowed(d.url)){ reply(false, null, "許可されていない宛先です"); return; }
+  var opts = { method: d.method || "GET", redirect: "follow" };
+  if(d.body && ["GET","HEAD"].indexOf((d.method||"GET").toUpperCase()) < 0){
+    opts.body = d.body;
+    opts.headers = d.contentType ? {"Content-Type": d.contentType} : {};
+  }
+  fetch(d.url, opts).then(function(r){
+    var hs = {};
+    try{ r.headers.forEach(function(v,k){ hs[k] = v; }); }catch(e){}
+    // Location は CORS で読めないことがあるため、最終URLからも補う
+    if(!hs["location"] && r.url && r.url !== d.url) hs["location"] = r.url;
+    return r.text().then(function(txt){
+      reply(true, {status:r.status, url:r.url, headers:hs, body:txt});
+    });
+  }).catch(function(e){ reply(false, null, String(e && e.message || e)); });
+});
+// 親ページへ準備完了を通知
+try{ if(window.parent && window.parent !== window) window.parent.postMessage({tpRelay:"READY"}, "*"); }catch(e){}
+</script>
+</body></html>
